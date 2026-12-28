@@ -1,0 +1,16 @@
+{
+  "name": "overlap-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Overlap Mobile Android wrapper",
+  "scripts": {
+    "build": "node -e \"console.log('Static web assets are copied to www by the workflow')\""
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3"
+  }
+}
