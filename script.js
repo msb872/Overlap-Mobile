@@ -123,32 +123,75 @@ function calculate() {
 async function shareAll() {
   const unit = document.getElementById('unitSelect').value;
   const tbody = document.querySelector('#resultsTable tbody');
-  if (tbody.children.length === 0) {
+  if (!tbody || tbody.children.length === 0) {
     alert('هیچ داده‌ای برای اشتراک‌گذاری وجود ندارد.');
     return;
   }
 
-  let unitLabel = unit === 'mil' ? 'هزارم اینچ' : 'میلیمتر';
-  let text = `گزارش درگیری (Overlap%)\nواحد اندازه‌گیری: ${unitLabel}\n\n`;
+  const unitLabel = unit === 'mil' ? 'هزارم اینچ' : 'میلیمتر';
+  const lines = [
+    'گزارش محاسبات و آنالیز دوخت (Overlap%)',
+    'محصول: ' + (lastCalculation?.productName || document.getElementById('productNameSelect').value || 'ثبت‌نشده'),
+    'تاریخ گزارش: ' + getPersianDate(),
+    'واحد اندازه‌گیری: ' + unitLabel,
+    '',
+    'قالب | SL | ST | CH | BH | Te | Tb | Diff | Free | Overlap% | وضعیت'
+  ];
 
-  for (let row of tbody.children) {
-    const cells = row.cells;
-    text += `قالب: ${cells[0].innerText} , sl: ${cells[1].innerText}, st: ${cells[2].innerText}, ch: ${cells[3].innerText}, bh: ${cells[4].innerText}, te: ${cells[5].innerText}, tb: ${cells[6].innerText}, diff: ${cells[7].innerText}, free: ${cells[8].innerText}, %ol: ${cells[9].innerText}, وضعیت: ${cells[10].innerText}\n`;
+  for (const row of tbody.rows) {
+    const values = Array.from(row.cells, cell => cell.innerText.trim());
+    lines.push(values.join(' | '));
   }
 
-  if (navigator.share) {
-    try {
-      await navigator.share({
-        title: 'گزارش آنالیز (Overlap%)',
-        text: text
-      });
-    } catch (err) {
-      console.error('Error sharing:', err);
-      alert('اشتراک‌گذاری انجام نشد.');
+  const reportText = lines.join('\n');
+  const shareOptions = {
+    title: 'گزارش آنالیز دوخت (Overlap%)',
+    text: reportText,
+    dialogTitle: 'ارسال گزارش محاسبات'
+  };
+
+  try {
+    if (typeof window.OverlapNativeShare === 'function') {
+      await window.OverlapNativeShare(shareOptions);
+      return;
     }
-  } else {
-    alert('اشتراک‌گذاری از طریق مرورگر پشتیبانی نمی‌شود. متن گزارش:\n\n' + text);
+    if (navigator.share) {
+      await navigator.share(shareOptions);
+      return;
+    }
+    await copyReportText(reportText);
+  } catch (error) {
+    if (error?.name === 'AbortError') return;
+    console.error('Share failed:', error);
+    try {
+      await copyReportText(reportText);
+    } catch (copyError) {
+      console.error('Copy failed:', copyError);
+      alert('ارسال و کپی خودکار ممکن نشد. لطفاً از مرورگر دیگری استفاده کنید.');
+    }
   }
+}
+
+async function copyReportText(value) {
+  if (navigator.clipboard?.writeText && window.isSecureContext) {
+    await navigator.clipboard.writeText(value);
+    alert('گزارش کامل کپی شد. اکنون می‌توانید آن را در واتساپ، تلگرام یا پیام‌رسان دلخواه جای‌گذاری کنید.');
+    return;
+  }
+
+  const field = document.createElement('textarea');
+  field.value = value;
+  field.setAttribute('readonly', '');
+  field.style.position = 'fixed';
+  field.style.opacity = '0';
+  field.style.pointerEvents = 'none';
+  document.body.appendChild(field);
+  field.select();
+  field.setSelectionRange(0, field.value.length);
+  const copied = document.execCommand('copy');
+  field.remove();
+  if (!copied) throw new Error('Clipboard copy was rejected');
+  alert('گزارش کامل کپی شد. آن را در پیام‌رسان دلخواه جای‌گذاری کنید.');
 }
 
 function getPersianDate() {
@@ -161,17 +204,74 @@ function getPersianDate() {
 }
 
 function printReport() {
-  if (!lastCalculation) {
-    alert('لطفا ابتدا یک محاسبه انجام دهید تا گزارشی برای پرینت وجود داشته باشد.');
+  const tbody = document.querySelector('#resultsTable tbody');
+  if (!tbody || tbody.children.length === 0) {
+    alert('ابتدا حداقل یک محاسبه انجام دهید.');
     return;
   }
 
-  document.getElementById('reportTitle').textContent = `گزارش محاسبات و آنالیز محصول: ${lastCalculation.productName}`;
-  document.querySelector('#reportTitleContainer .reportDate').textContent = `تاریخ گزارش: ${getPersianDate()}`;
+  const product = lastCalculation?.productName || document.getElementById('productNameSelect').value || 'گزارش محاسبات';
+  const title = 'گزارش محاسبات و آنالیز محصول: ' + product;
+  const date = 'تاریخ گزارش: ' + getPersianDate();
+  const table = document.getElementById('resultsTable').cloneNode(true);
+  table.removeAttribute('id');
 
-  document.getElementById('tableContainer').style.display = 'block';
+  const html = `<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeReportHtml(title)}</title>
+<style>
+  @page { size: A4 landscape; margin: 12mm; }
+  * { box-sizing: border-box; }
+  body { direction: rtl; font-family: Tahoma, Arial, sans-serif; color: #111; padding: 0; margin: 0; }
+  h2 { text-align: center; font-size: 17px; margin: 0 0 8px; }
+  .date { text-align: center; font-size: 12px; margin-bottom: 16px; }
+  table { width: 100%; border-collapse: collapse; table-layout: auto; font-size: 10px; }
+  th, td { border: 1px solid #333; padding: 6px 4px; text-align: center; vertical-align: middle; }
+  th { background: #e8eef3 !important; font-weight: bold; }
+  .red-cell { background: #f8d7da !important; color: #721c24 !important; font-weight: bold; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  .footer { margin-top: 18px; text-align: center; color: #555; font-size: 10px; }
+  @media print { * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; } }
+</style>
+</head>
+<body>
+  <h2>${escapeReportHtml(title)}</h2>
+  <div class="date">${escapeReportHtml(date)}</div>
+  ${table.outerHTML}
+  <div class="footer">نویسنده: مصیب خانی | mosayeb872@gmail.com</div>
+</body>
+</html>`;
 
-  window.print();
+  const printOptions = { name: 'Overlap-Report', html };
+  if (typeof window.OverlapNativePrint === 'function') {
+    window.OverlapNativePrint(printOptions).catch(error => {
+      console.error('Native print failed:', error);
+      alert('باز کردن پنجره چاپ با خطا روبه‌رو شد. لطفاً دوباره تلاش کنید.');
+    });
+    return;
+  }
+
+  const printWindow = window.open('', '_blank');
+  if (printWindow) {
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.onload = () => {
+      printWindow.focus();
+      setTimeout(() => printWindow.print(), 300);
+    };
+  } else {
+    window.print();
+  }
+}
+
+function escapeReportHtml(value) {
+  return String(value).replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
 }
 
 // Modal handlers
