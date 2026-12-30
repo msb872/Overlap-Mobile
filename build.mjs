@@ -20,3 +20,5 @@ await build({
   target: ['es2020'],
   outfile: 'www/native-plugins.js'
 });
+
+// Rebuild trigger: ensure the native plugin bundle is included in Android builds.
